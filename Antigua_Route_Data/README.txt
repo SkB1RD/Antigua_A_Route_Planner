@@ -27,3 +27,10 @@ Thanks, Wolfram Schneider
 --
 Donate to BBBike: https://extract.bbbike.org/community.html
 Upgrade to BBBike Pro: https://extract.bbbike.org/support.html
+
+
+
+Dependencies
+
+pip install osmnx networkx
+pip install folium scikit-learn
