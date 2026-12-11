@@ -1,40 +1,124 @@
-import osmnx as ox
+"""Interactive Antigua road router. Run with: python show_route.py"""
+
+from heapq import heappop, heappush
+from itertools import count
+from math import cos, radians, sin, sqrt, atan2
+from pathlib import Path
+from time import perf_counter
+
 import networkx as nx
-import folium
-import webbrowser, os
+import osmnx as ox
+from flask import Flask, jsonify, render_template, request
 
-G = ox.load_graphml("antigua.graphml")
+HERE = Path(__file__).resolve().parent
+GRAPH_PATH = HERE / "antigua.graphml"
+app = Flask(__name__)
+print(f"Loading road graph from {GRAPH_PATH} ...")
+G = ox.load_graphml(GRAPH_PATH)
+print(f"Ready: {G.number_of_nodes():,} nodes and {G.number_of_edges():,} directed edges")
 
-# (lat, lon) - change these to any two places on Antigua
-origin = (17.1210, -61.8468)   # St. John's
-dest   = (17.0074, -61.7625)   # English Harbour
 
-# Snap each point to the nearest road node (note: x = lon, y = lat)
-o = ox.distance.nearest_nodes(G, X=origin[1], Y=origin[0])
-d = ox.distance.nearest_nodes(G, X=dest[1],   Y=dest[0])
+def distance_m(a, b, heuristic):
+    """Straight-line distance in metres using either local Euclidean or Haversine."""
+    lat1, lon1 = a
+    lat2, lon2 = b
+    if heuristic == "euclidean":
+        # 3D straight-line chord on a sphere: Euclidean and always <= arc distance.
+        p1, p2 = radians(lat1), radians(lat2)
+        dl = radians(lon2 - lon1)
+        chord_sq = 2 * 6371000**2 * (1 - (sin(p1) * sin(p2) + cos(p1) * cos(p2) * cos(dl)))
+        return sqrt(max(0.0, chord_sq))
+    p1, p2 = radians(lat1), radians(lat2)
+    dp, dl = p2 - p1, radians(lon2 - lon1)
+    h = sin(dp / 2) ** 2 + cos(p1) * cos(p2) * sin(dl / 2) ** 2
+    return 2 * 6371000 * atan2(sqrt(h), sqrt(max(0.0, 1 - h)))
 
-# Placeholder routing; swap in your own A* later, it just needs to return a list of node ids
-route = nx.astar_path(G, o, d, weight="length")
-dist_km = nx.path_weight(G, route, weight="length") / 1000
-print(f"{len(route)} nodes, {dist_km:.2f} km")
 
-# Build a smooth line using each road's real geometry (not just straight lines between nodes)
-coords = []
-for u, v in zip(route[:-1], route[1:]):
-    edge = min(G[u][v].values(), key=lambda e: e["length"])
-    if "geometry" in edge:
-        pts = [(lat, lon) for lon, lat in edge["geometry"].coords]
-    else:
-        pts = [(G.nodes[u]["y"], G.nodes[u]["x"]), (G.nodes[v]["y"], G.nodes[v]["x"])]
-    coords.extend(pts)
+def astar(start, goal, heuristic):
+    goal_xy = (G.nodes[goal]["y"], G.nodes[goal]["x"])
+    start_xy = (G.nodes[start]["y"], G.nodes[start]["x"])
+    serial = count()
+    frontier = [(distance_m(start_xy, goal_xy, heuristic), next(serial), start)]
+    came_from = {}
+    cost = {start: 0.0}
+    expanded = 0
+    settled = set()
+    while frontier:
+        _, _, node = heappop(frontier)
+        if node in settled:
+            continue
+        if node == goal:
+            path = [goal]
+            while path[-1] != start:
+                path.append(came_from[path[-1]])
+            return list(reversed(path)), expanded
+        settled.add(node)
+        expanded += 1
+        for neighbour, edge_bundle in G[node].items():
+            edge = min(edge_bundle.values(), key=lambda item: item.get("length", float("inf")))
+            new_cost = cost[node] + float(edge.get("length", 0))
+            if new_cost < cost.get(neighbour, float("inf")):
+                cost[neighbour] = new_cost
+                came_from[neighbour] = node
+                xy = (G.nodes[neighbour]["y"], G.nodes[neighbour]["x"])
+                priority = new_cost + distance_m(xy, goal_xy, heuristic)
+                heappush(frontier, (priority, next(serial), neighbour))
+    raise nx.NetworkXNoPath("No road route connects these points.")
 
-# Draw the map
-m = folium.Map(location=origin, zoom_start=12, tiles="OpenStreetMap")
-folium.PolyLine(coords, color="#1a73e8", weight=6, opacity=0.85,
-                tooltip=f"{dist_km:.2f} km").add_to(m)
-folium.Marker(origin, tooltip="Start", icon=folium.Icon(color="green")).add_to(m)
-folium.Marker(dest,   tooltip="End",   icon=folium.Icon(color="red")).add_to(m)
-m.fit_bounds(coords)
 
-m.save("route_map.html")
-webbrowser.open("file://" + os.path.abspath("route_map.html"))
+@app.get("/")
+def index():
+    return render_template("map.html")
+
+
+@app.post("/api/route")
+def route():
+    data = request.get_json(force=True)
+    try:
+        # Leaflet calls longitude "lng"; also accept the conventional API key "lon".
+        start = (float(data["start"]["lat"]), float(data["start"].get("lon", data["start"].get("lng"))))
+        end = (float(data["end"]["lat"]), float(data["end"].get("lon", data["end"].get("lng"))))
+    except (KeyError, TypeError, ValueError):
+        return jsonify(error="Choose both a start and an end point on the map."), 400
+    heuristic = data.get("heuristic", "haversine")
+    if heuristic not in {"euclidean", "haversine"}:
+        return jsonify(error="Choose Euclidean or Haversine."), 400
+
+    try:
+        start_node = ox.distance.nearest_nodes(G, X=start[1], Y=start[0])
+        end_node = ox.distance.nearest_nodes(G, X=end[1], Y=end[0])
+        began = perf_counter()
+        nodes, expanded = astar(start_node, end_node, heuristic)
+        elapsed_ms = (perf_counter() - began) * 1000
+    except (nx.NetworkXNoPath, ValueError) as exc:
+        return jsonify(error=str(exc)), 422
+
+    coords = []
+    total_m = 0.0
+    for u, v in zip(nodes, nodes[1:]):
+        edge = min(G[u][v].values(), key=lambda item: item.get("length", float("inf")))
+        total_m += float(edge.get("length", 0))
+        if "geometry" in edge:
+            segment = [(lat, lon) for lon, lat in edge["geometry"].coords]
+        else:
+            segment = [(G.nodes[u]["y"], G.nodes[u]["x"]), (G.nodes[v]["y"], G.nodes[v]["x"])]
+        if coords and segment and coords[-1] == segment[0]:
+            segment = segment[1:]
+        coords.extend(segment)
+    if not coords:
+        coords = [[G.nodes[start_node]["y"], G.nodes[start_node]["x"]]]
+
+    return jsonify(
+        coordinates=coords,
+        start_snap={"lat": G.nodes[start_node]["y"], "lon": G.nodes[start_node]["x"]},
+        end_snap={"lat": G.nodes[end_node]["y"], "lon": G.nodes[end_node]["x"]},
+        distance_km=total_m / 1000,
+        expanded=expanded,
+        elapsed_ms=elapsed_ms,
+        heuristic=heuristic,
+    )
+
+
+if __name__ == "__main__":
+    print("Open http://127.0.0.1:5000 in your browser (Ctrl+C to stop).")
+    app.run(host="127.0.0.1", port=5000, debug=False)
