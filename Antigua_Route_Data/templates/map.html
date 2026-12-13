@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Antigua Route Planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#172b3a;background:#eef3f6}
+    *{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden}.app{height:100%;display:grid;grid-template-columns:360px 1fr}
+    aside{z-index:500;background:#fff;padding:28px 24px;box-shadow:4px 0 24px #19324912;overflow:auto}
+    .brand{display:flex;align-items:center;gap:11px;margin-bottom:27px}.brand-icon{width:42px;height:42px;border-radius:13px;background:#e3f4ef;color:#14826b;display:grid;place-items:center;font-size:22px}
+    h1{font-size:19px;line-height:1.2;margin:0;letter-spacing:-.35px}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1.4px;font-weight:750;color:#6c8792;margin-bottom:5px}
+    .intro{font-size:13px;color:#70818c;line-height:1.55;margin:0 0 22px}.section-title{font-size:12px;font-weight:750;color:#71818b;text-transform:uppercase;letter-spacing:.8px;margin:22px 0 10px}
+    .places{position:relative;display:grid;gap:10px}.places:before{content:"";position:absolute;left:15px;top:35px;height:31px;border-left:1px dashed #a8bac3}
+    .place{display:grid;grid-template-columns:31px 1fr;align-items:center;gap:9px}.pin{height:30px;width:30px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800}
+    .pin.start{background:#ddf4e9;color:#16815a}.pin.end{background:#ffe9e5;color:#d25649}
+    .place button,.secondary{border:1px solid #e2e8eb;background:#fff;color:#73818a;border-radius:8px;padding:9px 10px;text-align:left;font-size:12px;cursor:pointer}
+    .place button.active{border-color:#87b9ad;color:#16745e;background:#f2faf7}.place strong{display:block;color:#203641;font-size:12px;margin-bottom:2px}
+    .hint{font-size:11px;color:#82919a;margin-top:12px;line-height:1.45}.field{width:100%;padding:11px 12px;border:1px solid #dfe7eb;border-radius:9px;background:white;color:#203641;font-size:13px}
+    .route-button{border:0;width:100%;margin-top:17px;padding:12px;border-radius:9px;background:#147a68;color:white;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 5px 12px #147a6826}
+    .route-button:hover{background:#106957}.route-button:disabled{opacity:.6;cursor:wait}
+    .swap{position:absolute;right:8px;top:29px;z-index:2;border:1px solid #e2e8eb;background:#fff;width:28px;height:28px;border-radius:8px;color:#52706f;cursor:pointer}
+    .stat-card{margin-top:18px;padding:14px;border-radius:11px;background:#f4f8f8;display:none}.stat-main{font-size:22px;font-weight:750;color:#173c44}.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+    .stat-label{font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:#819099}.stat-value{font-size:13px;font-weight:700;color:#304d55;margin-top:3px}
+    .message{font-size:12px;color:#a6493d;margin-top:11px;min-height:17px}.map-wrap{position:relative;min-width:0}.map{height:100%;width:100%;background:#dce9e7}
+    .map-tip{position:absolute;z-index:400;top:16px;left:50%;transform:translateX(-50%);background:#fff;border-radius:9px;padding:10px 15px;box-shadow:0 3px 15px #182b2b20;font-size:12px;color:#52666b;white-space:nowrap}
+    .map-tip b{color:#18725f}.legend{position:absolute;z-index:400;bottom:24px;right:20px;background:#fff;padding:11px 14px;border-radius:9px;box-shadow:0 3px 15px #182b2b20;font-size:11px;color:#52666b}.legend span{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+    @media(max-width:720px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{padding:15px 17px;max-height:43vh}.brand{margin-bottom:10px}.intro{display:none}.section-title{margin-top:11px}.map-tip{top:8px}.places{gap:7px}.route-button{margin-top:10px}}
+  </style>
+</head>
+<body>
+<main class="app">
+  <aside>
+    <div class="brand"><div class="brand-icon">⌖</div><div><div class="eyebrow">Antigua &amp; Barbuda</div><h1>Route Planner</h1></div></div>
+    <p class="intro">Explore the road network and compare how A* heuristics guide each route.</p>
+    <div class="section-title">Your route</div>
+    <div class="places">
+      <button class="swap" id="swap" title="Swap start and end">↕</button>
+      <div class="place"><div class="pin start">A</div><button id="setStart" class="active"><strong>Starting point</strong><span id="startLabel">Click the map to choose</span></button></div>
+      <div class="place"><div class="pin end">B</div><button id="setEnd"><strong>Destination</strong><span id="endLabel">Click the map to choose</span></button></div>
+    </div>
+    <div class="hint" id="hint">Click anywhere on the map. The point will snap to the nearest road.</div>
+    <div class="section-title">A* heuristic</div>
+    <select id="heuristic" class="field"><option value="haversine">Haversine distance</option><option value="euclidean">Euclidean distance</option></select>
+    <button id="findRoute" class="route-button">Find route</button>
+    <div class="message" id="message" role="status"></div>
+    <div class="stat-card" id="stats"><div class="eyebrow">Shortest road route</div><div class="stat-main"><span id="distance">—</span> km</div><div class="stats"><div><div class="stat-label">Expanded nodes</div><div class="stat-value" id="expanded">—</div></div><div><div class="stat-label">Search time</div><div class="stat-value" id="elapsed">—</div></div></div></div>
+  </aside>
+  <section class="map-wrap"><div id="map" class="map"></div><div class="map-tip" id="mapTip">Click the map to set <b>start A</b></div><div class="legend"><span style="background:#16815a"></span>Start &nbsp; <span style="background:#d25649"></span>Destination</div></section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map=L.map('map',{zoomControl:true}).setView([17.06,-61.79],11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+const bounds=L.latLngBounds([[16.68,-62.2],[17.5,-61.35]]);map.setMaxBounds(bounds.pad(.2));
+let points={start:null,end:null},markers={start:null,end:null},routeLine=null,active='start';
+const colors={start:'#16815a',end:'#d25649'};
+function labelPoint(key,ll){document.getElementById(key+'Label').textContent=ll.lat.toFixed(5)+', '+ll.lng.toFixed(5)}
+function markerIcon(key){return L.divIcon({className:'',html:'<div style="width:30px;height:30px;border:3px solid white;border-radius:50% 50% 50% 3px;transform:rotate(-45deg);background:'+colors[key]+';box-shadow:0 2px 8px #172b3a66;display:grid;place-items:center"><span style="transform:rotate(45deg);color:white;font:bold 12px system-ui">'+(key==='start'?'A':'B')+'</span></div>',iconSize:[30,30],iconAnchor:[8,28]})}
+function setPoint(key,ll){points[key]={lat:ll.lat,lng:ll.lng};labelPoint(key,ll);if(markers[key])markers[key].setLatLng(ll);else markers[key]=L.marker(ll,{draggable:true,icon:markerIcon(key)}).addTo(map);markers[key].on('dragend',e=>{points[key]={lat:e.target.getLatLng().lat,lng:e.target.getLatLng().lng};labelPoint(key,e.target.getLatLng());clearRoute()});clearRoute()}
+function clearRoute(){if(routeLine){map.removeLayer(routeLine);routeLine=null}document.getElementById('stats').style.display='none'}
+function choose(key){active=key;document.getElementById('setStart').classList.toggle('active',key==='start');document.getElementById('setEnd').classList.toggle('active',key==='end');document.getElementById('mapTip').innerHTML='Click the map to set <b>'+(key==='start'?'start A':'destination B')+'</b>'}
+document.getElementById('setStart').onclick=()=>choose('start');document.getElementById('setEnd').onclick=()=>choose('end');
+map.on('click',e=>{setPoint(active,e.latlng);if(active==='start'&&!points.end)choose('end');else if(points.start&&points.end)document.getElementById('mapTip').innerHTML='Drag a pin to adjust it, or click a point selector'});
+document.getElementById('swap').onclick=()=>{[points.start,points.end]=[points.end,points.start];for(const key of ['start','end']){if(points[key]){const ll=L.latLng(points[key].lat,points[key].lng);if(markers[key])markers[key].setLatLng(ll);else markers[key]=L.marker(ll,{draggable:true,icon:markerIcon(key)}).addTo(map);markers[key].setIcon(markerIcon(key));markers[key].off('dragend').on('dragend',e=>{points[key]={lat:e.target.getLatLng().lat,lng:e.target.getLatLng().lng};labelPoint(key,e.target.getLatLng());clearRoute()});labelPoint(key,ll)}else{if(markers[key])map.removeLayer(markers[key]);markers[key]=null;document.getElementById(key+'Label').textContent='Click the map to choose'}}clearRoute()};
+function setBusy(b){document.getElementById('findRoute').disabled=b;document.getElementById('findRoute').textContent=b?'Finding route…':'Find route'}
+document.getElementById('findRoute').onclick=async()=>{const msg=document.getElementById('message');msg.textContent='';if(!points.start||!points.end){msg.textContent='Choose both points by clicking the map.';return}setBusy(true);try{const response=await fetch('/api/route',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start:points.start,end:points.end,heuristic:document.getElementById('heuristic').value})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not find a route.');if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline(data.coordinates,{color:'#287ce0',weight:6,opacity:.88,lineCap:'round',lineJoin:'round'}).addTo(map);map.fitBounds(routeLine.getBounds().pad(.12));for(const key of ['start','end']){const snapped=key==='start'?data.start_snap:data.end_snap;markers[key].setLatLng([snapped.lat,snapped.lon]);points[key]={lat:snapped.lat,lng:snapped.lon};labelPoint(key,L.latLng(snapped.lat,snapped.lon))}document.getElementById('distance').textContent=data.distance_km.toFixed(2);document.getElementById('expanded').textContent=data.expanded.toLocaleString();document.getElementById('elapsed').textContent=data.elapsed_ms.toFixed(1)+' ms';document.getElementById('stats').style.display='block';document.getElementById('mapTip').innerHTML='Route calculated with <b>'+data.heuristic+'</b>'}catch(error){msg.textContent=error.message}finally{setBusy(false)}};
+</script>
+</body></html>
