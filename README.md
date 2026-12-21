@@ -12,9 +12,9 @@ pip install osmnx networkx flask
 python show_route.py
 
 
-Open http://127.0.0.1:5000 in a browser. Select the start and destination by clicking the map, then choose the A* heuristic and press **Find route**. You can drag either pin to adjust its position; each point is snapped to the nearest road when a route is calculated.
+Open http://127.0.0.1:5000 in a browser. Select the start and destination by clicking the map, then choose the A* heuristic and press Find route. You can drag either pin to adjust its position or type in the coordinates; each point is snapped to the nearest road node when a route is calculated.
 
-The results panel shows route distance, expanded nodes, and search time. The Euclidean option uses the straight chord between Earth-centered coordinates; Haversine uses spherical great-circle distance. Both guide A* over the same directed road graph and edge-length cost.
+The results panel shows route distance, expanded nodes, and search time.
 
 Map tiles are provided by OpenStreetMap and require an internet connection.
 
@@ -22,3 +22,6 @@ Map tiles are provided by OpenStreetMap and require an internet connection.
 Joshua Langford (500001773)
 Che-Oumar Weston (500001890) 
 Trevern Lamontagne (500002227)
+
+## AI declaration
+The team used ChatGPT as an AI assistant during this project for debugging guidance, help with the route planner interface,and development of the validation script. The team is responsible for reviewing the project, verifying its results, and understanding the code presented.

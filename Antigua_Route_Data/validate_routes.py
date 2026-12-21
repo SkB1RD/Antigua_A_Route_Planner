@@ -1,9 +1,3 @@
-"""Validate A* and Dijkstra on repeatable Antigua routes.
-
-Run from this directory with: python validate_routes.py
-Writes validate_routes_results.csv beside this script.
-"""
-
 import csv
 import statistics
 import sys

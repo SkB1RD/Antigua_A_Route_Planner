@@ -1,4 +1,3 @@
-"""Filter raw OSM XML down to OSMnx's standard 'drive' network, then write a smaller .osm."""
 import re
 import xml.etree.ElementTree as ET
 

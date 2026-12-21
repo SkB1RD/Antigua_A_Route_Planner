@@ -1,5 +1,3 @@
-"""Interactive Antigua road router. Run with: python show_route.py"""
-
 from heapq import heappop, heappush
 from itertools import count
 from math import cos, radians, sin, sqrt, atan2
