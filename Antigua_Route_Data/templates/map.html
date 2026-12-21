@@ -16,6 +16,7 @@
     .pin.start{background:#ddf4e9;color:#16815a}.pin.end{background:#ffe9e5;color:#d25649}
     .place button,.secondary{border:1px solid #e2e8eb;background:#fff;color:#73818a;border-radius:8px;padding:9px 10px;text-align:left;font-size:12px;cursor:pointer}
     .place button.active{border-color:#87b9ad;color:#16745e;background:#f2faf7}.place strong{display:block;color:#203641;font-size:12px;margin-bottom:2px}
+    .coordinate-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:6px 0 2px 40px}.coordinate-fields label{font-size:10px;color:#71818b}.coordinate-fields input{display:block;width:100%;margin-top:3px;padding:7px;border:1px solid #dfe7eb;border-radius:7px;color:#203641;font-size:11px}
     .hint{font-size:11px;color:#82919a;margin-top:12px;line-height:1.45}.field{width:100%;padding:11px 12px;border:1px solid #dfe7eb;border-radius:9px;background:white;color:#203641;font-size:13px}.field:disabled{background:#f2f4f5;color:#82919a;cursor:not-allowed;opacity:.8}
     .route-button{border:0;width:100%;margin-top:17px;padding:12px;border-radius:9px;background:#147a68;color:white;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 5px 12px #147a6826}
     .route-button:hover{background:#106957}.route-button:disabled{opacity:.6;cursor:wait}
@@ -37,9 +38,11 @@
     <div class="places">
       <button class="swap" id="swap" title="Swap start and end">↕</button>
       <div class="place"><div class="pin start">A</div><button id="setStart" class="active"><strong>Starting point</strong><span id="startLabel">Click the map to choose</span></button></div>
+      <div class="coordinate-fields"><label for="startLat">Latitude<input id="startLat" type="number" step="any" placeholder="e.g. 17.06000"></label><label for="startLng">Longitude<input id="startLng" type="number" step="any" placeholder="e.g. -61.79000"></label></div>
       <div class="place"><div class="pin end">B</div><button id="setEnd"><strong>Destination</strong><span id="endLabel">Click the map to choose</span></button></div>
+      <div class="coordinate-fields"><label for="endLat">Latitude<input id="endLat" type="number" step="any" placeholder="e.g. 17.06000"></label><label for="endLng">Longitude<input id="endLng" type="number" step="any" placeholder="e.g. -61.79000"></label></div>
     </div>
-    <div class="hint" id="hint">Click anywhere on the map. The point will snap to the nearest road.</div>
+    <div class="hint" id="hint">Click the map or enter latitude and longitude. Routes snap to the nearest road.</div>
     <div class="section-title">Search algorithm</div>
     <select id="algorithm" class="field"><option value="astar">A*</option><option value="dijkstra">Dijkstra</option></select>
     <div class="section-title" id="heuristicTitle">A* heuristic</div>
@@ -58,7 +61,7 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,att
 const bounds=L.latLngBounds([[16.68,-62.2],[17.5,-61.35]]);map.setMaxBounds(bounds.pad(.2));
 let points={start:null,end:null},markers={start:null,end:null},routeLine=null,active='start';
 const colors={start:'#16815a',end:'#d25649'};
-function labelPoint(key,ll){document.getElementById(key+'Label').textContent=ll.lat.toFixed(5)+', '+ll.lng.toFixed(5)}
+function labelPoint(key,ll){document.getElementById(key+'Label').textContent=ll.lat.toFixed(5)+', '+ll.lng.toFixed(5);document.getElementById(key+'Lat').value=ll.lat.toFixed(6);document.getElementById(key+'Lng').value=ll.lng.toFixed(6)}
 function markerIcon(key){return L.divIcon({className:'',html:'<div style="width:30px;height:30px;border:3px solid white;border-radius:50% 50% 50% 3px;transform:rotate(-45deg);background:'+colors[key]+';box-shadow:0 2px 8px #172b3a66;display:grid;place-items:center"><span style="transform:rotate(45deg);color:white;font:bold 12px system-ui">'+(key==='start'?'A':'B')+'</span></div>',iconSize:[30,30],iconAnchor:[8,28]})}
 function setPoint(key,ll){points[key]={lat:ll.lat,lng:ll.lng};labelPoint(key,ll);if(markers[key])markers[key].setLatLng(ll);else markers[key]=L.marker(ll,{draggable:true,icon:markerIcon(key)}).addTo(map);markers[key].on('dragend',e=>{points[key]={lat:e.target.getLatLng().lat,lng:e.target.getLatLng().lng};labelPoint(key,e.target.getLatLng());clearRoute()});clearRoute()}
 function clearRoute(){if(routeLine){map.removeLayer(routeLine);routeLine=null}document.getElementById('stats').style.display='none'}
@@ -70,6 +73,7 @@ heuristicSelect.addEventListener('change',clearRoute);
 updateAlgorithmControls();
 function choose(key){active=key;document.getElementById('setStart').classList.toggle('active',key==='start');document.getElementById('setEnd').classList.toggle('active',key==='end');document.getElementById('mapTip').innerHTML='Click the map to set <b>'+(key==='start'?'start A':'destination B')+'</b>'}
 document.getElementById('setStart').onclick=()=>choose('start');document.getElementById('setEnd').onclick=()=>choose('end');
+for(const key of ['start','end']){for(const axis of ['Lat','Lng'])document.getElementById(key+axis).addEventListener('input',()=>{const lat=parseFloat(document.getElementById(key+'Lat').value),lng=parseFloat(document.getElementById(key+'Lng').value);if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180){points[key]=null;if(markers[key]){map.removeLayer(markers[key]);markers[key]=null}clearRoute();return}const ll=L.latLng(lat,lng);points[key]={lat,lng};document.getElementById(key+'Label').textContent=lat.toFixed(5)+', '+lng.toFixed(5);if(markers[key])markers[key].setLatLng(ll);else markers[key]=L.marker(ll,{draggable:true,icon:markerIcon(key)}).addTo(map);markers[key].off('dragend').on('dragend',e=>{points[key]={lat:e.target.getLatLng().lat,lng:e.target.getLatLng().lng};labelPoint(key,e.target.getLatLng());clearRoute()});map.panTo(ll);clearRoute()})}
 map.on('click',e=>{setPoint(active,e.latlng);if(active==='start'&&!points.end)choose('end');else if(points.start&&points.end)document.getElementById('mapTip').innerHTML='Drag a pin to adjust it, or click a point selector'});
 document.getElementById('swap').onclick=()=>{[points.start,points.end]=[points.end,points.start];for(const key of ['start','end']){if(points[key]){const ll=L.latLng(points[key].lat,points[key].lng);if(markers[key])markers[key].setLatLng(ll);else markers[key]=L.marker(ll,{draggable:true,icon:markerIcon(key)}).addTo(map);markers[key].setIcon(markerIcon(key));markers[key].off('dragend').on('dragend',e=>{points[key]={lat:e.target.getLatLng().lat,lng:e.target.getLatLng().lng};labelPoint(key,e.target.getLatLng());clearRoute()});labelPoint(key,ll)}else{if(markers[key])map.removeLayer(markers[key]);markers[key]=null;document.getElementById(key+'Label').textContent='Click the map to choose'}}clearRoute()};
 function setBusy(b){document.getElementById('findRoute').disabled=b;document.getElementById('findRoute').textContent=b?'Finding route…':'Find route'}
