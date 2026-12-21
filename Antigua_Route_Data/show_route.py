@@ -19,7 +19,9 @@ print(f"Ready: {G.number_of_nodes():,} nodes and {G.number_of_edges():,} directe
 
 
 def distance_m(a, b, heuristic):
-    """Straight-line distance in metres using either local Euclidean or Haversine."""
+    """Straight-line heuristic in metres, or zero for Dijkstra's baseline."""
+    if heuristic == "zero":
+        return 0.0
     lat1, lon1 = a
     lat2, lon2 = b
     if heuristic == "euclidean":
@@ -33,6 +35,33 @@ def distance_m(a, b, heuristic):
     h = sin(dp / 2) ** 2 + cos(p1) * cos(p2) * sin(dl / 2) ** 2
     return 2 * 6371000 * atan2(sqrt(h), sqrt(max(0.0, 1 - h)))
 
+
+def Djikstra(start, goal):
+    serial = count()
+    frontier = [(0.0, next(serial), start)]
+    came_from = {}
+    cost = {start: 0.0}
+    expanded = 0
+    settled = set()
+    while frontier:
+        _, _, node = heappop(frontier)
+        if node in settled:
+            continue
+        if node == goal:
+            path = [goal]
+            while path[-1] != start:
+                path.append(came_from[path[-1]])
+            return list(reversed(path)), expanded
+        settled.add(node)
+        expanded += 1
+        for neighbour, edge_bundle in G[node].items():
+            edge = min(edge_bundle.values(), key=lambda item: item.get("length", float("inf")))
+            new_cost = cost[node] + float(edge.get("length", 0))
+            if new_cost < cost.get(neighbour, float("inf")):
+                cost[neighbour] = new_cost
+                came_from[neighbour] = node
+                heappush(frontier, (new_cost, next(serial), neighbour))
+    raise nx.NetworkXNoPath("No road route connects these points.")
 
 def astar(start, goal, heuristic):
     goal_xy = (G.nodes[goal]["y"], G.nodes[goal]["x"])
@@ -66,6 +95,11 @@ def astar(start, goal, heuristic):
     raise nx.NetworkXNoPath("No road route connects these points.")
 
 
+def dijkstra(start, goal):
+    """Dijkstra is A* with a zero heuristic."""
+    return astar(start, goal, "zero")
+
+
 @app.get("/")
 def index():
     return render_template("map.html")
@@ -80,15 +114,21 @@ def route():
         end = (float(data["end"]["lat"]), float(data["end"].get("lon", data["end"].get("lng"))))
     except (KeyError, TypeError, ValueError):
         return jsonify(error="Choose both a start and an end point on the map."), 400
+    algorithm = data.get("algorithm", "astar")
+    if algorithm not in {"astar", "dijkstra"}:
+        return jsonify(error="Choose A* or Dijkstra as the search algorithm."), 400
     heuristic = data.get("heuristic", "haversine")
-    if heuristic not in {"euclidean", "haversine"}:
+    if algorithm == "astar" and heuristic not in {"euclidean", "haversine"}:
         return jsonify(error="Choose Euclidean or Haversine."), 400
 
     try:
         start_node = ox.distance.nearest_nodes(G, X=start[1], Y=start[0])
         end_node = ox.distance.nearest_nodes(G, X=end[1], Y=end[0])
         began = perf_counter()
-        nodes, expanded = astar(start_node, end_node, heuristic)
+        if algorithm == "dijkstra":
+            nodes, expanded = dijkstra(start_node, end_node)
+        else:
+            nodes, expanded = astar(start_node, end_node, heuristic)
         elapsed_ms = (perf_counter() - began) * 1000
     except (nx.NetworkXNoPath, ValueError) as exc:
         return jsonify(error=str(exc)), 422
@@ -115,7 +155,10 @@ def route():
         distance_km=total_m / 1000,
         expanded=expanded,
         elapsed_ms=elapsed_ms,
-        heuristic=heuristic,
+        algorithm="Dijkstra" if algorithm == "dijkstra" else "A*",
+        algorithm_code=algorithm,
+        heuristic=heuristic if algorithm == "astar" else None,
+        heuristic_label=heuristic.capitalize() if algorithm == "astar" else "Not used (h = 0)",
     )
 
 
